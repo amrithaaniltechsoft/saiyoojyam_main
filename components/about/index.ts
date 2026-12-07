@@ -1,7 +1,9 @@
 export { AboutHeroSection } from "./AboutHeroSection";
 export { AboutIntroSection } from "./AboutIntroSection";
 export { AboutPropertiesSection } from "./AboutPropertiesSection";
+export { AboutKeyHighlightsSection } from "./AboutKeyHighlightsSection";
 export { AboutMissionVisionSection } from "./AboutMissionVisionSection";
 export { AboutSpecialitiesSection } from "./AboutSpecialitiesSection";
 export { AboutNeighbourhoodSection } from "./AboutNeighbourhoodSection";
+export { AboutOfficeContactSection } from "./AboutOfficeContactSection";
 export { AboutCtaSection } from "./AboutCtaSection";

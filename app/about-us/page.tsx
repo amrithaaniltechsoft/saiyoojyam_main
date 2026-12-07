@@ -6,9 +6,11 @@ import {
   AboutHeroSection,
   AboutIntroSection,
   AboutPropertiesSection,
+  AboutKeyHighlightsSection,
   AboutMissionVisionSection,
   AboutSpecialitiesSection,
   AboutNeighbourhoodSection,
+  AboutOfficeContactSection,
   AboutCtaSection,
 } from "@/components/about";
 import { constructMetadataById } from "@/lib/seo";
@@ -34,19 +36,25 @@ export default function AboutUsPage() {
         {/* 3. Saiyoojyam Properties Network */}
         <AboutPropertiesSection />
 
-        {/* 4. Purpose & Commitment (Mission & Vision) */}
+        {/* 4. Key Highlights & Facilities */}
+        <AboutKeyHighlightsSection />
+
+        {/* 5. Purpose & Commitment (Mission & Vision) */}
         <AboutMissionVisionSection />
 
-        {/* 5. Specialities Grid */}
+        {/* 6. Specialities Grid */}
         <AboutSpecialitiesSection />
 
-        {/* 6. Meet The Proprietor */}
+        {/* 7. Meet The Proprietor */}
         <ProprietorSection />
 
-        {/* 7. Neighbourhood Facilities */}
+        {/* 8. Neighbourhood Facilities */}
         <AboutNeighbourhoodSection />
 
-        {/* 8. Bottom Call to Action */}
+        {/* 9. Office Contact & Location */}
+        <AboutOfficeContactSection />
+
+        {/* 10. Bottom Call to Action */}
         <AboutCtaSection />
       </main>
 

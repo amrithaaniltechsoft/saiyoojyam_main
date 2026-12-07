@@ -205,6 +205,10 @@ export function Footer() {
             <Link href="/terms" className="hover:text-white transition-colors underline underline-offset-4">
               Terms &amp; Conditions
             </Link>
+            <span className="hidden sm:inline">•</span>
+            <Link href="/cancellation-policy" className="hover:text-white transition-colors underline underline-offset-4">
+              Cancellation &amp; Refund Policy
+            </Link>
           </div>
 
           {/* Techsoft Agency Link */}
