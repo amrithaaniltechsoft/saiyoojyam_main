@@ -27,6 +27,11 @@ interface CheckoutPaymentGatewayModalProps {
   cautionDeposit?: number;
   buildingName?: string;
   roomNumber?: string;
+  subtitle?: string;
+  productInfo?: string;
+  returnPath?: string;
+  cancelledMessage?: string;
+  successSubtext?: string;
   guestName?: string;
   guestEmail?: string;
   guestPhone?: string;
@@ -45,6 +50,11 @@ export function CheckoutPaymentGatewayModal({
   totalPrice,
   buildingName,
   roomNumber,
+  subtitle,
+  productInfo,
+  returnPath = "/checkout",
+  cancelledMessage,
+  successSubtext,
   guestName = "",
   guestEmail = "",
   guestPhone = "",
@@ -176,6 +186,7 @@ export function CheckoutPaymentGatewayModal({
 
     try {
       const curOrigin = typeof window !== "undefined" ? window.location.origin : "https://saiyoojyam-main-yyd7.vercel.app";
+      const sep = returnPath.includes("?") ? "&" : "?";
       const res = await fetch(`${baseUrl}/api/easebuzz/initiate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -184,9 +195,9 @@ export function CheckoutPaymentGatewayModal({
           firstname: guestName || "Guest",
           email: guestEmail || "guest@example.com",
           phone: guestPhone || "9999999999",
-          productinfo: `Hostel Room Reservation ${roomNumber ? `Room ${roomNumber}` : ""}`,
-          surl: `${curOrigin}/checkout?payment_status=success`,
-          furl: `${curOrigin}/checkout?payment_status=failed`,
+          productinfo: productInfo || `Hostel Room Reservation ${roomNumber ? `Room ${roomNumber}` : ""}`,
+          surl: `${curOrigin}${returnPath}${sep}payment_status=success`,
+          furl: `${curOrigin}${returnPath}${sep}payment_status=failed`,
           udf1: String(invoiceId || ""),
           udf2: String(inmatesId || ""),
           udf3: String(bookingUid || ""),
@@ -310,7 +321,7 @@ export function CheckoutPaymentGatewayModal({
                 {buildingName || "Saiyoojyam Hostel"}
               </span>
               <span className="text-[11px] text-gray-500">
-                {roomNumber ? `Room ${roomNumber}` : "Room Booking"}
+                {subtitle || (roomNumber ? `Room ${roomNumber}` : "Room Booking")}
               </span>
             </div>
           </div>
@@ -384,7 +395,7 @@ export function CheckoutPaymentGatewayModal({
                   Payment Was Not Completed
                 </p>
                 <p className="text-xs text-gray-600 px-4">
-                  {errorMessage || "You closed or cancelled the Easebuzz payment window. Your card/account was not charged, and your room has NOT been booked."}
+                  {errorMessage || cancelledMessage || "You closed or cancelled the Easebuzz payment window. Your card/account was not charged, and your room has NOT been booked."}
                 </p>
               </div>
 
@@ -446,7 +457,7 @@ export function CheckoutPaymentGatewayModal({
                   Payment Verified by Easebuzz!
                 </p>
                 <p className="text-xs text-gray-600">
-                  Finalizing your room booking and generating your receipt...
+                  {successSubtext || "Finalizing your room booking and generating your receipt..."}
                 </p>
               </div>
               <div className="mx-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs font-semibold flex items-center justify-center gap-1.5">

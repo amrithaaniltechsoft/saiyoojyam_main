@@ -36,6 +36,40 @@ interface TermsPayload {
   download_url?: string;
 }
 
+const FALLBACK_TERMS_HTML = `<p>1. A copy of ID proof of self and guardian, Work/Student ID Card and a passport size photograph must be submitted.</p>
+<p>2. Hostel Rent should be paid on or before 5th of every month without fail.</p>
+<p>3. An amount of Rs.50/- per day will be charged as fine if the rent is not paid by 5th of the month.</p>
+<p>4. Admission fee and Hostel fee once paid are non-refundable.</p>
+<p>5. Food expenses will not be refunded/deducted for any reason.</p>
+<p>6. A prior notice before 30 days must be given before vacating, failing which the caution deposit will not be refunded.</p>
+<p>7. Caution Deposit will not be refunded if the resident vacate the hostel before completing two months after admission.</p>
+<p>8. If any item/property of hostel is damaged, the cost of the same shall be charged/deducted from the caution deposit.</p>
+<p>9. Refund of Caution Deposit will be provided only after estimating the damage/loss, if any, caused by the hosteller.</p>
+<p>10. The Hosteller may get shifted from one room to another for the suitability of management of the Hostel.</p>
+<p>11. The management reserves the right to check the rooms &amp; luggage based on complaints received from the staff or other hostellers like theft, smoking, drugs/alcohol usage or trading, etc., and such shall be reported to government authorities.</p>
+<p>12. If any hosteller leaves the hostel without proper intimation, the management reserves the right to shift the belongings to allocate the space for the new inmate.</p>
+<p>13. Hostellers are not allowed to use electrical gadgets like kettle, iron, egg boiler, hair dryer/straighter, etc. If found, the same shall be held in custody of the hostel management until the hosteller vacates.</p>
+<p>14. The keys of the rooms should be kept in the place provided at the time of going out.</p>
+<p>15. The loss of room key may cause a charge of Rs.500/- for duplicate key.</p>
+<p>16. Switch of the lights and close the water taps while leaving the room. If any violation is noted a fine of Rs.500/- will be charged each time.</p>
+<p>17. The food should be taken on the mentioned timings. If not, the hostel authorities are not responsible for non-availability of food.</p>
+<p>18. Food items are not allowed inside the bedrooms.</p>
+<p>19. Food waste from outside the hostel are not allowed in the hostel premises.</p>
+<p>20. Wastes should be sorted and placed in the proper waste bin provided for the particular type of waste.</p>
+<p>21. Keep the room and surroundings clean and tidy.</p>
+<p>22. Photos and stickers are not allowed on the wall and cupboards.</p>
+<p>23. The valuable belongings are to be kept at own risk.</p>
+<p>24. Visitors are strictly not allowed after 6 PM.</p>
+<p>25. Visitors do not have permission to enter the rooms.</p>
+<p>26. Reach hostel before 9.30 PM.</p>
+<p>27. Hostellers with night/late work schedule are required to produce letter from the office authorities to get prior permission for late entry from the hostel management.</p>
+<p>28. Inform hostel warden while leaving and reaching back the hostel premises.</p>
+<p>29. Exit and entry time should be noted in the Register.</p>
+<p>30. Switch off all the lights before 10.30 PM.</p>
+<p>31. Complaints must be intimated only to the hostel management.</p>
+<p>32. Hostel will not function on festival holidays. In case the festival holidays happens to be on Friday it will be holiday on Saturday and Sunday.</p>
+<p>I agree with the above mentioned terms and conditions.</p>`;
+
 async function getTermsData(): Promise<TermsPayload> {
   const rawApiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost/saiyoojyam";
   const baseUrl = rawApiUrl.replace(/\/+$/, "");
@@ -64,30 +98,70 @@ async function getTermsData(): Promise<TermsPayload> {
     title: "Terms and Conditions of Hostel Accommodation",
     description: "",
     small_description: "",
-    raw_desc: "",
-    content: "",
+    raw_desc: FALLBACK_TERMS_HTML,
+    content: FALLBACK_TERMS_HTML,
   };
 }
 
-function extractClauses(content: string, plainDesc: string): { index: number; text: string }[] {
-  const raw = plainDesc || (content ? content.replace(/<[^>]+>/g, "\n") : "");
-  if (!raw) return [];
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, "&")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
 
-  const regex = /(?:^|\n)\s*(\d+)[\.\)]\s*([\s\S]*?)(?=(?:\n\s*\d+[\.\)]|$))/g;
-  const items: { index: number; text: string }[] = [];
-  let match;
-  while ((match = regex.exec(raw)) !== null) {
-    const text = match[2].trim().replace(/\s+/g, " ");
-    if (text) {
-      items.push({ index: parseInt(match[1], 10), text });
+function extractClauses(
+  content: string,
+  plainDesc: string
+): { clauses: { index: number; text: string }[]; closing: string } {
+  const normalizedHtml = content
+    ? content
+        .replace(/<\/(p|li|div|h[1-6])>/gi, "\n")
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<[^>]+>/g, "")
+    : "";
+  const raw = decodeHtmlEntities(normalizedHtml || plainDesc || "");
+  if (!raw.trim()) return { clauses: [], closing: "" };
+
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/\s+/g, " "))
+    .filter(Boolean);
+
+  const clauses: { index: number; text: string }[] = [];
+  const trailingLines: string[] = [];
+
+  for (const line of lines) {
+    const match = /^(\d+)[\.\)]\s*(.+)$/.exec(line);
+    if (match) {
+      clauses.push({
+        index: parseInt(match[1], 10),
+        text: match[2].trim(),
+      });
+    } else if (clauses.length > 0) {
+      if (/^I\s+agree\b/i.test(line)) {
+        trailingLines.push(line);
+      } else {
+        clauses[clauses.length - 1].text = `${clauses[clauses.length - 1].text} ${line}`;
+      }
     }
   }
-  return items;
+
+  return {
+    clauses,
+    closing: trailingLines.join(" ").trim(),
+  };
 }
 
 export default async function TermsPage() {
   const terms = await getTermsData();
-  const clauses = extractClauses(terms.raw_desc || terms.content || "", terms.description || terms.small_description || "");
+  const { clauses, closing } = extractClauses(
+    terms.raw_desc || terms.content || "",
+    terms.description || terms.small_description || ""
+  );
 
   return (
     <div className="min-h-screen bg-gray-50/70 font-sans text-gray-900 antialiased flex flex-col justify-between overflow-x-hidden">
@@ -216,6 +290,13 @@ export default async function TermsPage() {
                 {terms.small_description}
               </div>
             ) : null}
+
+            {closing && (
+              <div className="p-4 sm:p-5 rounded-xl bg-[#fff4ee] border border-orange-200/80 text-xs sm:text-sm text-gray-900 font-medium leading-relaxed flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 text-[#FF561C] shrink-0 mt-0.5" />
+                <p>{closing}</p>
+              </div>
+            )}
 
             {/* Contact Support Footer */}
             <div className="pt-6 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between text-xs sm:text-sm text-gray-500 gap-3">

@@ -14,6 +14,10 @@ import {
   Loader2,
   Sparkles,
 } from "lucide-react";
+import {
+  CheckoutPaymentGatewayModal,
+  type PaymentDetails,
+} from "@/components/checkout/CheckoutPaymentGatewayModal";
 import type { DashboardCurrentBill, DashboardInmate, DashboardPendingBill } from "./types";
 
 interface MonthlyPaymentTabProps {
@@ -26,6 +30,10 @@ interface MonthlyPaymentTabProps {
   printUrl?: string;
   onPaymentSuccess?: () => void;
 }
+
+type PaymentTarget =
+  | { mode: "single"; bill: DashboardPendingBill; amount: number }
+  | { mode: "all"; bills: DashboardPendingBill[]; amount: number };
 
 export function MonthlyPaymentTab({
   currentBill,
@@ -40,6 +48,8 @@ export function MonthlyPaymentTab({
   const [payingMonthKey, setPayingMonthKey] = useState<string | null>(null);
   const [isProcessingAll, setIsProcessingAll] = useState(false);
   const [paidMonths, setPaidMonths] = useState<Record<string, boolean>>({});
+  const [paymentTarget, setPaymentTarget] = useState<PaymentTarget | null>(null);
+  const [isGatewayOpen, setIsGatewayOpen] = useState(false);
   const [statusNotification, setStatusNotification] = useState<{
     type: "success" | "error";
     message: string;
@@ -47,6 +57,10 @@ export function MonthlyPaymentTab({
 
   const hasPending = pendingBills.length > 0;
   const displayTotal = totalPendingAmount || "₹0.00";
+  const totalPayableAllNum = pendingBills.reduce(
+    (sum, b) => sum + Number(b.total_payable_num || b.rent_amount_num || 0),
+    0
+  );
 
   const getInmatePayload = () => {
     if (inmate?.id) {
@@ -54,6 +68,9 @@ export function MonthlyPaymentTab({
         inmate_id: inmate.id,
         email: inmate.email,
         username: inmate.username,
+        name: inmate.name,
+        phone: inmate.phone,
+        uid: inmate.uid,
       };
     }
     try {
@@ -65,6 +82,9 @@ export function MonthlyPaymentTab({
           user_id: parsed.id,
           email: parsed.email,
           username: parsed.username,
+          name: parsed.name || parsed.username,
+          phone: parsed.phone,
+          uid: parsed.uid,
         };
       }
     } catch {
@@ -73,112 +93,157 @@ export function MonthlyPaymentTab({
     return { inmate_id: 119 };
   };
 
-  // 1-Click Pay for Individual Month
-  const handlePaySingle = async (bill: DashboardPendingBill) => {
-    setPayingMonthKey(bill.month_key);
+  // Open Easebuzz Payment Gateway for a Single Month
+  const handlePaySingle = (bill: DashboardPendingBill) => {
+    const amount = Number(bill.total_payable_num || bill.rent_amount_num || 0);
+    setStatusNotification(null);
+    setPaymentTarget({ mode: "single", bill, amount });
+    setIsGatewayOpen(true);
+  };
+
+  // Open Easebuzz Payment Gateway for All Pending Months
+  const handlePayAll = () => {
+    setStatusNotification(null);
+    setPaymentTarget({ mode: "all", bills: pendingBills, amount: totalPayableAllNum });
+    setIsGatewayOpen(true);
+  };
+
+  // Settle invoice(s) after Easebuzz confirms payment
+  const handleConfirmPayment = async (paymentDetails: PaymentDetails) => {
+    const target = paymentTarget;
+    if (!target) return;
+
+    setIsGatewayOpen(false);
     setStatusNotification(null);
 
-    try {
-      const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost/saiyoojyam";
-      const residentInfo = getInmatePayload();
+    const baseUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost/saiyoojyam").replace(/\/+$/, "");
+    const residentInfo = getInmatePayload();
 
-      const payload = {
-        ...residentInfo,
-        month_key: bill.month_key,
-        amount: bill.total_payable_num || bill.rent_amount_num,
-        invoice_id: bill.invoice_id,
-      };
+    if (target.mode === "single") {
+      const { bill, amount } = target;
+      setPayingMonthKey(bill.month_key);
 
-      const res = await fetch(`${baseUrl}/api/inmates/pay-rent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      try {
+        const payload = {
+          ...residentInfo,
+          month_key: bill.month_key,
+          amount,
+          invoice_id: bill.invoice_id,
+          transaction_id: paymentDetails.transactionId,
+          payment_method: paymentDetails.method,
+          payment_gateway: paymentDetails.provider,
+        };
 
-      const json = await res.json().catch(() => null);
-
-      if (res.ok && json?.status) {
-        setPaidMonths((prev) => ({ ...prev, [bill.month_key]: true }));
-        setStatusNotification({
-          type: "success",
-          message: `✓ Updated as Paid! ${bill.period} (${bill.total_payable}) has been settled successfully.`,
+        const res = await fetch(`${baseUrl}/api/inmates/pay-rent`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
         });
 
-        setTimeout(() => {
-          if (onPaymentSuccess) {
-            onPaymentSuccess();
-          }
-        }, 900);
-      } else {
+        const json = await res.json().catch(() => null);
+
+        if (res.ok && json?.status) {
+          setPaidMonths((prev) => ({ ...prev, [bill.month_key]: true }));
+          setStatusNotification({
+            type: "success",
+            message: `✓ Payment Successful via ${paymentDetails.provider}! ${bill.period} (${bill.total_payable}) settled (Txn: ${paymentDetails.transactionId}).`,
+          });
+
+          setTimeout(() => {
+            if (onPaymentSuccess) {
+              onPaymentSuccess();
+            }
+          }, 900);
+        } else {
+          setStatusNotification({
+            type: "error",
+            message: json?.message || "Payment was verified, but invoice could not be updated. Please contact support.",
+          });
+        }
+      } catch (err: any) {
         setStatusNotification({
           type: "error",
-          message: json?.message || "Payment could not be updated. Please try again.",
+          message: err?.message || "Network error while recording payment.",
         });
+      } finally {
+        setPayingMonthKey(null);
+        setPaymentTarget(null);
       }
-    } catch (err: any) {
-      setStatusNotification({
-        type: "error",
-        message: err?.message || "Network error while recording payment.",
-      });
-    } finally {
-      setPayingMonthKey(null);
+    } else {
+      const { bills } = target;
+      setIsProcessingAll(true);
+
+      try {
+        const payload = {
+          ...residentInfo,
+          pay_all: true,
+          months: bills,
+          transaction_id: paymentDetails.transactionId,
+          payment_method: paymentDetails.method,
+          payment_gateway: paymentDetails.provider,
+        };
+
+        const res = await fetch(`${baseUrl}/api/inmates/pay-rent`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        const json = await res.json().catch(() => null);
+
+        if (res.ok && json?.status) {
+          const allKeys: Record<string, boolean> = {};
+          bills.forEach((b) => {
+            allKeys[b.month_key] = true;
+          });
+          setPaidMonths(allKeys);
+          setStatusNotification({
+            type: "success",
+            message: `✓ Payment Successful via ${paymentDetails.provider}! All ${bills.length} pending months settled (Txn: ${paymentDetails.transactionId}).`,
+          });
+
+          setTimeout(() => {
+            if (onPaymentSuccess) {
+              onPaymentSuccess();
+            }
+          }, 1100);
+        } else {
+          setStatusNotification({
+            type: "error",
+            message: json?.message || "Failed to update all payments.",
+          });
+        }
+      } catch (err: any) {
+        setStatusNotification({
+          type: "error",
+          message: err?.message || "Network error while updating payments.",
+        });
+      } finally {
+        setIsProcessingAll(false);
+        setPaymentTarget(null);
+      }
     }
   };
 
-  // 1-Click Pay for All Pending Months
-  const handlePayAll = async () => {
-    setIsProcessingAll(true);
-    setStatusNotification(null);
-
-    try {
-      const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost/saiyoojyam";
-      const residentInfo = getInmatePayload();
-
-      const payload = {
-        ...residentInfo,
-        pay_all: true,
-        months: pendingBills,
-      };
-
-      const res = await fetch(`${baseUrl}/api/inmates/pay-rent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const json = await res.json().catch(() => null);
-
-      if (res.ok && json?.status) {
-        const allKeys: Record<string, boolean> = {};
-        pendingBills.forEach((b) => {
-          allKeys[b.month_key] = true;
-        });
-        setPaidMonths(allKeys);
-        setStatusNotification({
-          type: "success",
-          message: `✓ Updated as Paid! All ${pendingBills.length} pending months have been settled.`,
-        });
-
-        setTimeout(() => {
-          if (onPaymentSuccess) {
-            onPaymentSuccess();
-          }
-        }, 1100);
-      } else {
-        setStatusNotification({
-          type: "error",
-          message: json?.message || "Failed to update all payments.",
-        });
-      }
-    } catch (err: any) {
-      setStatusNotification({
-        type: "error",
-        message: err?.message || "Network error while updating payments.",
-      });
-    } finally {
-      setIsProcessingAll(false);
-    }
+  const handlePaymentClosed = () => {
+    setIsGatewayOpen(false);
+    setPaymentTarget(null);
+    setStatusNotification({
+      type: "error",
+      message: "Payment window was closed. Your monthly rent has NOT been paid.",
+    });
   };
+
+  const handlePaymentFailed = (errorMsg: string) => {
+    setIsGatewayOpen(false);
+    setPaymentTarget(null);
+    setStatusNotification({
+      type: "error",
+      message: errorMsg || "Payment failed on Easebuzz gateway. Please try again.",
+    });
+  };
+
+  const residentInfoForModal = getInmatePayload();
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200 max-w-3xl mx-auto">
@@ -242,11 +307,11 @@ export function MonthlyPaymentTab({
               <h3 className="text-sm sm:text-base font-bold text-gray-950 flex items-center gap-2">
                 <span>Pending Months to Pay ({pendingBills.length})</span>
                 <span className="text-[11px] font-normal text-gray-500 hidden sm:inline">
-                  (Click any month to update as Paid)
+                  (Secure Easebuzz Checkout)
                 </span>
               </h3>
               <p className="text-xs text-gray-500">
-                Click <span className="font-semibold text-gray-900">Pay</span> on any month to instantly mark it as Paid.
+                Click <span className="font-semibold text-gray-900">Pay</span> on any month to pay securely via Easebuzz (UPI, Card, Net Banking).
               </p>
             </div>
 
@@ -432,6 +497,47 @@ export function MonthlyPaymentTab({
           )}
         </div>
       )}
+
+      {/* Easebuzz Payment Gateway Modal (same style as Checkout) */}
+      <CheckoutPaymentGatewayModal
+        isOpen={isGatewayOpen}
+        onClose={() => {
+          setIsGatewayOpen(false);
+          setPaymentTarget(null);
+        }}
+        totalPrice={paymentTarget?.amount || 0}
+        buildingName={inmate?.building_name || "Saiyoojyam Hostel"}
+        roomNumber={inmate?.room_name}
+        subtitle={
+          paymentTarget?.mode === "single"
+            ? `${paymentTarget.bill.period} Rent`
+            : paymentTarget?.mode === "all"
+            ? `All ${paymentTarget.bills.length} Pending Months`
+            : "Monthly Rent"
+        }
+        productInfo={
+          paymentTarget?.mode === "single"
+            ? `Monthly Rent ${paymentTarget.bill.period}`
+            : paymentTarget?.mode === "all"
+            ? `Monthly Rent ${paymentTarget.bills.length} Months`
+            : "Monthly Hostel Rent"
+        }
+        returnPath="/profile?tab=monthly-payment"
+        cancelledMessage="You closed or cancelled the Easebuzz payment window. Your card/account was not charged, and your monthly rent has NOT been paid."
+        successSubtext="Recording your monthly rent payment and updating your receipt..."
+        guestName={residentInfoForModal.name || residentInfoForModal.username || "Resident"}
+        guestEmail={residentInfoForModal.email || "guest@example.com"}
+        guestPhone={residentInfoForModal.phone || "9999999999"}
+        inmatesId={inmate?.id || residentInfoForModal.inmate_id}
+        invoiceId={
+          paymentTarget?.mode === "single" ? paymentTarget.bill.invoice_id || "" : ""
+        }
+        bookingUid={inmate?.uid || residentInfoForModal.uid}
+        onConfirmPayment={handleConfirmPayment}
+        onPaymentClosed={handlePaymentClosed}
+        onPaymentFailed={handlePaymentFailed}
+        isProcessing={!!payingMonthKey || isProcessingAll}
+      />
     </div>
   );
 }
