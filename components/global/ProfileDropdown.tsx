@@ -14,6 +14,10 @@ export function ProfileDropdown({ theme = "orange" }: ProfileDropdownProps) {
   const router = useRouter();
   const isWhite = theme === "white";
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [presetReset, setPresetReset] = useState<{
+    email: string;
+    token: string;
+  } | null>(null);
   const [userName, setUserName] = useState<string | null>(null);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -37,6 +41,33 @@ export function ProfileDropdown({ theme = "orange" }: ProfileDropdownProps) {
       window.removeEventListener("user-login", syncUser);
       window.removeEventListener("storage", syncUser);
     };
+  }, []);
+
+  // Open password setup / reset modal when arriving from approval email link (?reset_token=...&email=...)
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get("reset_token")?.trim() || "";
+      const resetEmail = params.get("email")?.trim().toLowerCase() || "";
+      if (!token || !resetEmail) return;
+
+      const timer = window.setTimeout(() => {
+        params.delete("reset_token");
+        params.delete("email");
+        const remaining = params.toString();
+        const nextUrl =
+          window.location.pathname +
+          (remaining ? `?${remaining}` : "") +
+          window.location.hash;
+        window.history.replaceState({}, "", nextUrl);
+
+        setPresetReset({ email: resetEmail, token });
+        setIsLoginModalOpen(true);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    } catch {
+      // ignore
+    }
   }, []);
 
   // Close dropdown on outside click
@@ -219,7 +250,12 @@ export function ProfileDropdown({ theme = "orange" }: ProfileDropdownProps) {
       {/* Login Modal */}
       <LoginModal
         isOpen={isLoginModalOpen}
-        onClose={() => setIsLoginModalOpen(false)}
+        onClose={() => {
+          setIsLoginModalOpen(false);
+          setPresetReset(null);
+        }}
+        initialResetEmail={presetReset?.email}
+        initialResetToken={presetReset?.token}
       />
     </>
   );
